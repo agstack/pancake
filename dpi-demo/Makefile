@@ -7,7 +7,7 @@ AR2_DIR := $(AGSTACK_ROOT)/ar2
 HUB_DIR := $(AGSTACK_ROOT)/ar2-hub
 PIN_TAG := v0.9-review
 
-.PHONY: demo core clone-deps clone-openscience keys env up openscience down logs notebook notebook-pnd notebook-openscience openscience-notebook-source clean
+.PHONY: demo core clone-deps keys env up down logs notebook notebook-pnd notebook-openscience openscience-notebook-source clean
 
 demo: clone-deps env core ## Full demo: deps + env + core stack
 
@@ -17,11 +17,8 @@ core: env ## Bring up the core stack (pancake + tap + pnd + postgres)
 up: env ## Bring up everything including AR2 hub + node
 	docker compose --profile core --profile registry up --build
 
-openscience: env ## Bring up everything plus the terrapipe-os node (EUDR screen, NDVI, GFS)
-	docker compose --profile core --profile registry --profile openscience up --build
-
 down: ## Stop the stack
-	docker compose --profile core --profile registry --profile openscience down
+	docker compose --profile core --profile registry down
 
 logs: ## Tail logs
 	docker compose logs -f
@@ -37,26 +34,6 @@ clone-deps: ## Clone/checkout ar2 + ar2-hub at the pinned demo tag
 	  git -C "$$dir" fetch --tags --quiet || true; \
 	  git -C "$$dir" checkout $(PIN_TAG) 2>/dev/null || echo "  (tag $(PIN_TAG) not found; leaving current checkout)"; \
 	done
-	@$(MAKE) --no-print-directory clone-openscience
-
-# terrapipe-os is a private repository today, so this is expected to fail for
-# most people and must not take the rest of the demo down with it. The core and
-# registry profiles do not depend on it; only `make openscience` does. Saying so
-# here is the difference between a reviewer knowing the open-science half is
-# unavailable to them and a reviewer debugging a compose build error.
-clone-openscience: ## Clone terrapipe-os if access allows (private; optional)
-	@dir="$(AGSTACK_ROOT)/terrapipe-os"; \
-	if [ -d "$$dir/.git" ]; then \
-	  echo "terrapipe-os present at $$dir"; \
-	elif git clone --quiet git@github.com:sumerjohal/terrapipe-os.git "$$dir" 2>/dev/null; then \
-	  echo "Cloned terrapipe-os -> $$dir"; \
-	else \
-	  echo "terrapipe-os not cloned: it is private and this machine has no access."; \
-	  echo "  'make demo', 'make core' and 'make up' are unaffected."; \
-	  echo "  'make openscience' and the deforestation/NDVI/GFS half of the"; \
-	  echo "  open-science notebook need it; those cells report SKIPPED with"; \
-	  echo "  that reason rather than failing."; \
-	fi
 
 keys: ## Generate a Pancake issuer keypair into .env
 	@python -m pancake_services.grants.testkit.mint_test_credentials --keygen 2>/dev/null || true

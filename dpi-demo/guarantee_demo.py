@@ -5,12 +5,9 @@ Three things are new here and each is labelled for what it is:
 * **The point regime** comes from the AR2 checkout on this machine (``ar2
   3aa3514``), because the hosted node still names a point by its leaf cell. It
   is a pure function of a coordinate; nothing is registered.
-* **The risk class** is computed by ``terrapipe_os.screen._classify`` from the
-  checkout here (``terrapipe-os 18a7f72``) over the *hosted node's* evidence.
-  The readings are LIVE; only the last step -- reading three named layers off
-  the evidence and saying low / high / more information needed -- runs in this
-  process, because the node has not been redeployed with it yet. That step is
-  marked LOCAL and says so.
+* **The risk class** comes back from the hosted DPI with each screen. Nothing
+  here computes one: a screen without it fails the step rather than having a
+  class filled in locally.
 * **The Green Guarantee** is issued by Pancake's own application running in
   this process (``pancake 77e974f``) with a throwaway issuer key, an in-memory
   database, and the *hosted hub's* JWKS for authentication -- so the caller is
@@ -29,7 +26,6 @@ import os
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 
 import requests
@@ -42,7 +38,6 @@ HERE = Path(__file__).resolve().parent
 
 AGSTACK_ROOT = Path(os.environ.get("AGSTACK_ROOT", HERE.parents[1])).expanduser()
 AR2_DIR = Path(os.environ.get("AR2_DIR", AGSTACK_ROOT / "ar2")).expanduser()
-TERRAPIPE_OS_DIR = Path(os.environ.get("TERRAPIPE_OS_DIR", AGSTACK_ROOT / "terrapipe-os")).expanduser()
 
 
 def _git_head(repo: Path) -> str:
@@ -59,7 +54,6 @@ def checkouts() -> dict[str, str]:
     """Which commit each LOCAL piece is running, so the ledger can say."""
     return {
         "ar2": _git_head(AR2_DIR),
-        "terrapipe-os": _git_head(TERRAPIPE_OS_DIR),
         "pancake": _git_head(HERE.parent),
     }
 
@@ -213,143 +207,57 @@ def kind_on_the_wire(body: dict[str, Any]) -> str:
     return f"kind {kind}" + (f", standing for {area:g} ha as declared" if area else ", no declared area")
 
 
-def _cover_centroid(tokens: list[str]):
-    """The centre of a one-cell cover. terrapipe-os's ``read.cover_centroid``
-    weights by leaf cells across many cells; for a point there is one."""
-    import s2sphere  # noqa: PLC0415
+EARTH_RADIUS_M = 6371010.0
 
-    if len(tokens) != 1:
-        raise _ScreenError("this demo only takes the centre of a one-cell point cover")
-    return s2sphere.LatLng.from_point(
-        s2sphere.Cell(s2sphere.CellId.from_token(tokens[0])).get_center()
-    )
+FOOTPRINT_MIN_LEVEL = 13
+FOOTPRINT_MAX_LEVEL = 23
+"""Finest S2 level covering a point's declared footprint (~1 m cells).
 
+An S2 covering is an outer one, so the footprint is always larger than the disc
+it approximates, by more the coarser the cells. At level 23 a 0.1 ha declaration
+covers about 0.108 ha."""
 
-def _footprint_rules() -> dict[str, Any]:
-    """``declared_footprint`` and its constants, lifted from the checkout by source.
-
-    Same discipline as ``classifier()``: the notebook makes ``terrapipe_os``
-    unimportable so that no *reading* can come from this process, and this keeps
-    to it. What is loaded is pure geometry -- a disc of the declared area,
-    covered in S2 cells -- and it cannot open a store. The function is the
-    repository's own, so the numbers below are the ones a redeployed node will
-    produce rather than a restatement of them.
-    """
-    import ast  # noqa: PLC0415
-    from dataclasses import replace  # noqa: PLC0415
-
-    import s2sphere  # noqa: PLC0415
-
-    source = (TERRAPIPE_OS_DIR / "src" / "terrapipe_os" / "screen.py").read_text()
-    tree = ast.parse(source)
-    keep: list[ast.stmt] = []
-    for node in tree.body:
-        if isinstance(node, ast.FunctionDef) and node.name in ("declared_footprint", "footprint_radius_m"):
-            keep.append(node)
-        elif isinstance(node, ast.ClassDef) and node.name == "Footprint":
-            keep.append(node)
-        elif isinstance(node, ast.Assign) and all(isinstance(t, ast.Name) for t in node.targets):
-            if all(t.id.isupper() for t in node.targets):  # type: ignore[union-attr]
-                keep.append(node)
-
-    class _S2Levels:
-        """Only the two level constants ``declared_footprint`` reads."""
-
-        BLOCKING_LEVEL = 13
-        LEAF_LEVEL = 30
-
-    ns: dict[str, Any] = {
-        "Any": Any,
-        "math": math,
-        "s2sphere": s2sphere,
-        "s2": _S2Levels,
-        "replace": replace,
-        "dataclass": dataclass,
-        "Cover": _PointCover,
-        "ScreenError": _ScreenError,
-        # The one function declared_footprint calls out to, lifted the same way
-        # from read.py: the area-weighted centre of a cover. For a one-cell
-        # point cover it is the cell's own centre.
-        "cover_centroid": _cover_centroid,
-        "__name__": "terrapipe_os_footprint_rules",
-    }
-    # The Footprint dataclass resolves its annotations through its module, so
-    # the namespace needs to be a module that exists rather than only a name.
-    import sys as _sys  # noqa: PLC0415
-    import types  # noqa: PLC0415
-
-    holder = types.ModuleType("terrapipe_os_footprint_rules")
-    holder.__dict__.update(ns)
-    _sys.modules[holder.__name__] = holder
-    ns = holder.__dict__
-    exec(compile(ast.Module(body=keep, type_ignores=[]), "screen.py", "exec"), ns)  # noqa: S102
-    for name in ("declared_footprint", "footprint_radius_m", "FOOTPRINT_LEVEL"):
-        if name not in ns:
-            raise RuntimeError(f"screen.py at {checkouts()['terrapipe-os']} has no {name}")
-    return ns
-
-
-class _ScreenError(RuntimeError):
-    pass
-
-
-@dataclass(frozen=True)
-class _PointCover:
-    """Just enough of terrapipe-os's ``Cover`` for the footprint arithmetic."""
-
-    geo_id: str
-    tier: str
-    tokens: tuple[str, ...]
-    masking_level: str
-    area_ha: float | None = None
-    geometry_kind: str | None = None
-
-    @property
-    def is_point(self) -> bool:
-        return self.geometry_kind == "point"
-
-    @property
-    def finest_level(self) -> int:
-        import s2sphere  # noqa: PLC0415
-
-        return max(s2sphere.CellId.from_token(t).level() for t in self.tokens)
+FOOTPRINT_MAX_CELLS = 192
 
 
 def footprint_of(lat: float, lng: float, area_ha: float) -> dict[str, Any]:
     """The ground a screen reads for a coordinate plot, and the ground it used to read.
 
-    Geometry only: no store is touched, so this says what *would* be read rather
-    than what a layer holds. The comparison is the point -- one 36 m data cell
-    against a disc of the declared area -- and it is the difference between a
-    verdict about a plot and a verdict about a pixel that happens to be in it.
+    Geometry only: a disc of the declared area around the fix, covered in S2
+    cells. A disc, because a declared area says how much ground there is and
+    nothing about its shape. No store is touched, so this says what *would* be
+    read rather than what a layer holds. The comparison is the point -- one 36 m
+    data cell against the disc -- and it is the difference between a verdict
+    about a plot and a verdict about a pixel that happens to be in it.
     """
     import s2sphere  # noqa: PLC0415
 
-    rules = _footprint_rules()
+    if not area_ha or area_ha <= 0:
+        raise ValueError("a coordinate plot with no declared area has no footprint to screen")
     leaf = s2sphere.CellId.from_lat_lng(s2sphere.LatLng.from_degrees(lat, lng))
-    footprint = rules["declared_footprint"](
-        _PointCover(
-            geo_id="demo-point",
-            tier="precise",
-            tokens=(leaf.to_token(),),
-            masking_level="L1",
-            area_ha=area_ha,
-            geometry_kind="point",
-        )
+    radius_m = math.sqrt(area_ha * 10_000.0 / math.pi)
+    cap = s2sphere.Cap.from_axis_angle(
+        s2sphere.Cell(leaf).get_center(),
+        s2sphere.Angle.from_degrees(math.degrees(radius_m / EARTH_RADIUS_M)),
     )
+    coverer = s2sphere.RegionCoverer()
+    coverer.min_level = FOOTPRINT_MIN_LEVEL
+    coverer.max_level = FOOTPRINT_MAX_LEVEL
+    coverer.max_cells = FOOTPRINT_MAX_CELLS
+    cells = coverer.get_covering(cap)
+    screened_ha = sum(s2sphere.Cell(c).exact_area() for c in cells) * EARTH_RADIUS_M**2 / 10_000.0
 
     # The single data cell the old path read: the JRC primary layer is stored at
     # level 18, about 36 m across at this latitude.
-    one_pixel_ha = s2sphere.Cell(leaf.parent(18)).exact_area() * 6371010.0**2 / 10_000.0
+    one_pixel_ha = s2sphere.Cell(leaf.parent(18)).exact_area() * EARTH_RADIUS_M**2 / 10_000.0
 
     return {
         "declared_ha": area_ha,
-        "radius_m": footprint.radius_m,
-        "screened_ha": footprint.screened_area_ha,
-        "cells": len(footprint.cover.tokens),
+        "radius_m": radius_m,
+        "screened_ha": screened_ha,
+        "cells": len(cells),
         "one_pixel_ha": one_pixel_ha,
         "ratio": area_ha / one_pixel_ha,
-        "commit": _git_head(TERRAPIPE_OS_DIR),
     }
 
 
@@ -362,18 +270,15 @@ def show_footprint(f: dict[str, Any]) -> None:
           f"= {f['one_pixel_ha']:.3f} ha, labelled scope=field")
     print(f"  the gap             the plot is {f['ratio']:.0f}x the cell that stood for it, "
           f"and coverage read 100%")
-    print(f"  scope now           declared_footprint, with the declaration named in the caveat "
-          f"(terrapipe-os {f['commit']})")
+    print("  scope now           declared_footprint, with the declaration named in the caveat")
 
 
 def point_filing(lat: float, lng: float, area_ha: float | None) -> dict[str, Any]:
     """The EU filing for a coordinate plot, from AR2's own export builder.
 
-    The two rules the DDS schema applies to a Point are checked here rather
-    than by importing terrapipe-os's validator: an Area must be present, and it
-    must not exceed four hectares. terrapipe-os enforces the same two in
-    ``dds.validate``, pinned by ``tests/test_dds_points.py``; what this cell
-    shows is that what AR2 emits satisfies them.
+    The two rules the DDS schema applies to a Point are checked here: an Area
+    must be present, and it must not exceed four hectares. What this cell shows
+    is that what AR2 emits satisfies them.
     """
     if str(AR2_DIR) not in sys.path:
         sys.path.insert(0, str(AR2_DIR))
@@ -401,96 +306,23 @@ def point_filing(lat: float, lng: float, area_ha: float | None) -> dict[str, Any
 
 
 # --------------------------------------------------------------------------
-# the risk class (terrapipe-os 18a7f72), over the hosted node's evidence
+# the risk class, as the hosted DPI returns it
 # --------------------------------------------------------------------------
 
 
-def _evidence(e: dict[str, Any] | None):
-    """Rebuild what ``_classify`` reads from a serialised Evidence: layer_id, reading.value, absent."""
-    if e is None:
-        return SimpleNamespace(layer_id="?", reading=None, absent="not_in_library", note=None)
-    reading = e.get("reading")
-    return SimpleNamespace(
-        layer_id=e.get("layer_id"),
-        reading=SimpleNamespace(value=reading["value"]) if reading else None,
-        absent=e.get("absent"),
-        note=e.get("note"),
-    )
-
-
-_CLASSIFIER: dict[str, Any] | None = None
-
-
-def classifier() -> dict[str, Any]:
-    """The classification rules from the checkout's ``screen.py``, loaded by source.
-
-    Not imported. The notebook's setup makes ``terrapipe_os`` unimportable on
-    purpose -- every *reading* must come from the hosted node -- and this keeps
-    to that: the two pure functions and the constants they use are lifted out of
-    the file with ``ast`` and executed on their own. Nothing here can open a
-    store. What it can do is say what tonight's rule makes of the node's
-    evidence, and name the commit it came from.
-    """
-    global _CLASSIFIER  # noqa: PLW0603
-    if _CLASSIFIER is not None:
-        return _CLASSIFIER
-    import ast  # noqa: PLC0415
-    from typing import Literal  # noqa: PLC0415
-
-    source = (TERRAPIPE_OS_DIR / "src" / "terrapipe_os" / "screen.py").read_text()
-    tree = ast.parse(source)
-    wanted_funcs = {"_class_share", "_classify"}
-    keep: list[ast.stmt] = []
-    for node in tree.body:
-        if isinstance(node, ast.FunctionDef) and node.name in wanted_funcs:
-            keep.append(node)
-        elif isinstance(node, ast.Assign) and all(isinstance(t, ast.Name) for t in node.targets):
-            names = [t.id for t in node.targets]  # type: ignore[union-attr]
-            if all(n.isupper() or n in ("Verdict", "RiskClass") for n in names):
-                keep.append(node)
-    module = ast.Module(body=keep, type_ignores=[])
-    ns: dict[str, Any] = {"Any": Any, "Literal": Literal, "__name__": "terrapipe_os_screen_rules"}
-    exec(compile(module, str(TERRAPIPE_OS_DIR / "src/terrapipe_os/screen.py"), "exec"), ns)  # noqa: S102
-    missing = wanted_funcs - set(ns)
-    if missing:
-        raise RuntimeError(f"screen.py at {checkouts()['terrapipe-os']} has no {missing}")
-    _CLASSIFIER = ns
-    return ns
-
-
 def classify(screen: dict[str, Any]) -> dict[str, Any]:
-    """Tonight's three-valued class from a LIVE screen.
+    """The three-valued class the DPI returned with a LIVE screen.
 
-    If the node already answered with ``risk`` (after it is redeployed), that is
-    returned untouched and the caller marks the step LIVE. Otherwise the rules
-    from the local checkout run over the node's evidence.
+    Read, never computed: a screen that arrives without ``risk`` raises, so the
+    step fails rather than having a class filled in by this process.
     """
-    if screen.get("risk"):
-        return {**screen["risk"], "rule_set_version": (screen.get("rule_set") or {}).get("version"),
-                "computed": "by the node"}
-
-    sc = classifier()
-    by_id = {}
-    for e in [screen.get("primary"), *screen.get("second_opinion", {}).get("evidence", []),
-              *screen.get("commodity", {}).get("evidence", []), *screen.get("context", [])]:
-        if e:
-            by_id[e["layer_id"]] = e
-    earlier = sc["SECOND_OPINION_LAYERS"][0]
-    cafe = sc["COMMODITY_LAYERS"][0]
-    inconclusive = next((c for c in screen.get("caveats", []) if "No primary evidence" in c
-                         or "needed to call it clear" in c), None)
-    risk = sc["_classify"](
-        verdict=screen["verdict"],
-        cutoff_year=screen["cutoff_year"],
-        deforested_fraction=screen.get("deforested_fraction"),
-        deforested_by_year={int(k): v for k, v in (screen.get("deforested_by_year") or {}).items()},
-        primary=_evidence(by_id.get(sc["PRIMARY_LAYER"]) or screen.get("primary")),
-        cafe=_evidence(by_id.get(cafe)),
-        earlier_epoch=_evidence(by_id.get(earlier)),
-        land_cover=_evidence(by_id.get("esa_worldcover")),
-        inconclusive_because=inconclusive,
-    )
-    return {**risk, "rule_set_version": sc["RULE_SET_VERSION"], "computed": "in this kernel"}
+    if not screen.get("risk"):
+        raise RuntimeError(
+            f"the DPI returned no risk class for {str(screen.get('geo_id'))[:16]}; "
+            "nothing here computes one in its place"
+        )
+    return {**screen["risk"], "rule_set_version": (screen.get("rule_set") or {}).get("version"),
+            "computed": "by the DPI"}
 
 
 def show_classes(rows: list[tuple[str, dict[str, Any], dict[str, Any]]]) -> None:

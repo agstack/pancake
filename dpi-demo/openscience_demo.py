@@ -1,4 +1,4 @@
-"""Support for the open-science DPI notebook: honest badges, and a local fallback.
+"""Support for the open-science DPI notebook: honest badges for every step.
 
 The notebook is meant to be read by people who will not run it, so its
 committed output has to be trustworthy on its own. That puts one requirement
@@ -8,20 +8,19 @@ SKIPPED or FAILED along with the reason, and the last cell prints the ledger.
 A reader can therefore tell, without rerunning anything, exactly which claims
 in the notebook were demonstrated and which were not.
 
-Three modes, and the notebook says which it is in at every step:
+The outcomes, and the notebook says which one each step reached:
 
 ``LIVE``
     The full stack is up. AR2 mints the GeoID, Pancake issues the grant, the
-    terrapipe-os node answers over HTTP. This is the real thing.
+    DPI answers over HTTP. This is the real thing.
 
 ``LOCAL``
-    No stack, but terrapipe-os is importable and the mirrored rasters are
-    mounted. The data plane runs in process against the real national stores,
-    so the deforestation numbers are real; the identity and consent plane is
-    stood in for, and every affected cell says so.
+    The step ran in this process: writing a file, re-displaying a reading
+    already fetched, or Pancake's own code reshaping what the DPI returned. No
+    LOCAL step computes a reading.
 
 ``SKIPPED``
-    Neither. The cell prints what it would have done and what to start.
+    The service was not answering. The cell prints what it would have done.
 
 Nothing here fabricates a reading. Where a number cannot be obtained the step
 is skipped and the ledger says why, because a plausible number in a notebook
@@ -33,7 +32,6 @@ import base64
 import importlib.util
 import json
 import os
-import sys
 import textwrap
 import time
 from contextlib import contextmanager
@@ -98,29 +96,20 @@ SETTINGS_LOADED = [*SETTINGS_APPLIED, *SETTINGS_OVERRIDDEN]
 HUB_URL = os.environ.get("HUB_URL", "http://localhost:8000")
 NODE_URL = os.environ.get("AR2_NODE_URL", "http://localhost:8001")
 PANCAKE_URL = os.environ.get("PANCAKE_URL", "http://localhost:8100")
-TERRAPIPE_OS_URL = os.environ.get("TERRAPIPE_OS_URL", "http://localhost:8200")
+DPI_URL = os.environ.get("DPI_URL", "http://localhost:8200")
 
-# The node's agent-facing surface. Its own port and its own container, so it is
-# configured separately rather than derived from the HTTP URL above.
+# The DPI's agent-facing surface. Its own port, so it is configured separately
+# rather than derived from the HTTP URL above.
 MCP_URL = os.environ.get(
-    "TERRAPIPE_OS_MCP_URL",
-    TERRAPIPE_OS_URL.rsplit(":", 1)[0] + ":8201/mcp",
+    "DPI_MCP_URL",
+    DPI_URL.rsplit(":", 1)[0] + ":8201/mcp",
 )
 
-# The four demo fields, vendored into this repository rather than read out of
-# terrapipe-os. terrapipe-os is private; pancake is not. Resolving these only
-# from there meant an outside reviewer could not get as far as listing the
-# fields, so the notebook's opening section failed on the thing that needs no
-# services at all. The vendored copy is preferred even when terrapipe-os is
-# present, so the demo behaves the same either way, and
-# tests/test_demo_fields_vendored.py fails when the two have drifted apart.
-_VENDORED_FIELDS = Path(__file__).resolve().parent / "honduras_demo_fields.geojson"
-_UPSTREAM_FIELDS = (
-    Path(__file__).resolve().parents[2] / "terrapipe-os" / "examples" / "honduras_demo_fields.geojson"
-)
+# The four demo fields live in this repository, so an outside reviewer can list
+# them before reaching any service.
 DEMO_FIELDS = Path(
     os.environ.get("DEMO_FIELDS")
-    or (_VENDORED_FIELDS if _VENDORED_FIELDS.is_file() else _UPSTREAM_FIELDS)
+    or Path(__file__).resolve().parent / "honduras_demo_fields.geojson"
 )
 
 LIVE, LOCAL, SKIPPED, FAILED = "LIVE", "LOCAL", "SKIPPED", "FAILED"
@@ -129,16 +118,14 @@ EMPTY = "EMPTY"
 """The service answered, and its answer was that it holds nothing.
 
 A fifth outcome, because the first four could not say this and the ledger
-therefore said something false. On 2026-09-06 the NDVI and GFS steps both got
-``404 {"reason": "no_data"}`` -- the node has neither layer for any demo field
--- and both were recorded LIVE, because ``step`` records LIVE unless an
-exception is raised and a 404 is not an exception. A reader scanning the
-ledger saw
+therefore said something false. On 2026-09-06 the GFS step got
+``404 {"reason": "no_data"}`` -- the node had no weather for any demo field --
+and was recorded LIVE, because ``step`` records LIVE unless an exception is
+raised and a 404 is not an exception. A reader scanning the ledger saw
 
-    [x] NDVI for a field          LIVE
     [x] GFS forecast for a field  LIVE
 
-and concluded that vegetation and weather had been demonstrated. They had not.
+and concluded that weather had been demonstrated. It had not.
 
 None of the other four fits. It is not LIVE: nothing was shown. It is not
 FAILED: nothing is broken, and calling a correct "I have no data" a failure
@@ -274,7 +261,7 @@ def yesterday() -> str:
 def holds_data(response, state: dict[str, Any] | None = None) -> tuple[bool, str]:
     """Whether a read actually returned a reading, and why not if it did not.
 
-    terrapipe-os is careful to distinguish "I have no value for you" from "your
+    The DPI is careful to distinguish "I have no value for you" from "your
     request was wrong", and answers the first with 404 and ``reason: no_data``.
     That is good API design and it defeated the ledger, which treats any
     non-exception as a success. So the classification happens here, once, and
@@ -328,7 +315,7 @@ def services() -> dict[str, dict[str, Any]]:
         "hub": (HUB_URL, "/.well-known/jwks.json"),
         "ar2-node": (NODE_URL, "/docs"),
         "pancake": (PANCAKE_URL, "/healthz"),
-        "terrapipe-os": (TERRAPIPE_OS_URL, "/health"),
+        "dpi": (DPI_URL, "/health"),
     }
     out = {}
     for name, (url, path) in checks.items():
@@ -346,8 +333,8 @@ def mode(stack: dict[str, dict[str, Any]]) -> str:
     kernel that had not been handed five environment variables reported the
     whole stack down and skipped the run.
     """
-    if stack["terrapipe-os"]["up"]:
-        return "mode: LIVE against the hosted node"
+    if stack["dpi"]["up"]:
+        return "mode: LIVE against the hosted DPI"
 
     down = [name for name, info in stack.items() if not info["up"]]
     head = (
@@ -386,65 +373,6 @@ def mode(stack: dict[str, dict[str, Any]]) -> str:
     )
 
 
-class _NoLocalBackend:
-    """Import hook that refuses to load the terrapipe-os backend in this kernel."""
-
-    BLOCKED = ("terrapipe_os",)
-
-    def find_module(self, fullname, path=None):  # pragma: no cover - legacy protocol
-        return self.find_spec(fullname, path)
-
-    def find_spec(self, fullname, path=None, target=None):
-        root = fullname.split(".")[0]
-        if root in self.BLOCKED:
-            raise ImportError(
-                f"{fullname} must not be imported by this notebook. Every reading "
-                "here comes from the hosted node over HTTP; computing the same "
-                "numbers in this process would prove nothing about the operator's "
-                "deployment. See openscience_demo.forbid_local_backend()."
-            )
-        return None
-
-
-def forbid_local_backend() -> str:
-    """Make a local backend impossible rather than merely unused.
-
-    Every reading in this notebook has to come from the hosted node, because
-    that is the thing being demonstrated: a node an operator runs, against
-    rasters an operator mirrored, answering about a field it was given consent
-    to look at. Computing the same numbers in this process would produce
-    identical output while proving none of it, and would turn a node outage into
-    a green run.
-
-    The notebook did exactly that until 2026-09-06 -- four steps fell back to an
-    in-process terrapipe_os and reported LOCAL, which is honest labelling of the
-    wrong thing to be doing. Saying "nothing below imports it" would be a claim
-    about code a reader has to go and verify. This makes the claim enforceable:
-    if any cell below reaches for the backend, it raises.
-    """
-    # By name rather than isinstance: the notebook reloads this module, which
-    # rebinds _NoLocalBackend to a new class object, and an isinstance check
-    # against the old one would miss the hook already installed and stack a
-    # second copy on every reload.
-    already_blocked = any(type(hook).__name__ == "_NoLocalBackend" for hook in sys.meta_path)
-    installed = False
-    if not already_blocked:
-        try:
-            installed = importlib.util.find_spec("terrapipe_os") is not None
-        except ImportError:
-            installed = False
-        sys.meta_path.insert(0, _NoLocalBackend())
-    for name in list(sys.modules):
-        if name.split(".")[0] in _NoLocalBackend.BLOCKED:
-            del sys.modules[name]
-    where = (
-        "it is installed in this kernel, and is now unimportable"
-        if installed
-        else "it is not installed here either"
-    )
-    return f"local terrapipe-os backend blocked: {where}"
-
-
 # --------------------------------------------------------------------------
 # the demo fields
 # --------------------------------------------------------------------------
@@ -463,8 +391,8 @@ def demo_fields() -> list[dict[str, Any]]:
     """
     if not DEMO_FIELDS.is_file():
         raise FileNotFoundError(
-            f"{DEMO_FIELDS} not found. A copy is vendored at dpi-demo/honduras_demo_fields.geojson; "
-            "if it is missing here, regenerate it with bin/place-demo-fields in terrapipe-os."
+            f"{DEMO_FIELDS} not found. It belongs at dpi-demo/honduras_demo_fields.geojson; "
+            "restore it from git."
         )
     return json.loads(DEMO_FIELDS.read_text())["features"]
 
@@ -472,9 +400,8 @@ def demo_fields() -> list[dict[str, Any]]:
 def mcp_tools(token: str | None = None) -> list[tuple[str, str]]:
     """The agent-facing tools, asked of the hosted MCP server over HTTP.
 
-    Built in process against a local terrapipe_os until 2026-09-06, which listed
-    the tools this checkout defines rather than the ones the operator's node
-    actually offers. Those are different claims, and only the second is worth
+    Listing tools defined in a local checkout would say what that checkout
+    offers rather than what the operator's DPI offers. Only the second is worth
     demonstrating.
     """
     import httpx  # noqa: PLC0415
@@ -504,7 +431,7 @@ def publication_gate(token: str | None = None) -> tuple[int, str]:
     rule, not that the operator's node enforces one.
     """
     response = post(
-        f"{TERRAPIPE_OS_URL}/layers",
+        f"{DPI_URL}/layers",
         token=token,
         json={"layer_id": "demo_probe_not_a_real_layer", "title": "probe"},
     )
@@ -533,7 +460,7 @@ def dds_export(
     fields belonging to different owners.
     """
     response = post(
-        f"{TERRAPIPE_OS_URL}/dds",
+        f"{DPI_URL}/dds",
         token=token,
         json={
             "collection": geojson,
@@ -1376,7 +1303,6 @@ ABSENCE_MEANS = {
 
 
 LAYER_NOTES = {
-    "ndvi_sentinel2": "Greenness, per date. How a field's vegetation moves through the year.",
     "jrc_tmf_deforestation_year": (
         "The year each pixel was first cleared, 1990-2025. This is the layer the EUDR "
         "cut-off is applied to, and the primary evidence behind every verdict below."
@@ -1429,13 +1355,13 @@ def library() -> tuple[list[dict[str, Any]], str]:
     seeing before any field exists.
     """
     try:
-        response = requests.get(f"{TERRAPIPE_OS_URL}/layers", timeout=20)
+        response = requests.get(f"{DPI_URL}/layers", timeout=20)
     except requests.RequestException as exc:
         return [], f"the node could not be reached: {exc.__class__.__name__}"
     if not response.ok:
         return [], f"the node answered HTTP {response.status_code}"
     layers = response.json() or []
-    return layers, f"{len(layers)} layers, asked of {TERRAPIPE_OS_URL}"
+    return layers, f"{len(layers)} layers, asked of {DPI_URL}"
 
 
 def show_library(layers: list[dict[str, Any]]) -> None:
@@ -1846,7 +1772,7 @@ def screen_with(geo_id: str, token: str, grant: str | None = None) -> tuple[int,
     if grant:
         headers["X-Field-Grant"] = grant
     try:
-        response = requests.get(f"{TERRAPIPE_OS_URL}/screen/{geo_id}", headers=headers, timeout=120)
+        response = requests.get(f"{DPI_URL}/screen/{geo_id}", headers=headers, timeout=120)
     except requests.RequestException as exc:
         return 0, {"reason": exc.__class__.__name__}
     return response.status_code, (response.json() if response.content else {})
@@ -2358,7 +2284,7 @@ def vintages(geo_id: str, token: str, grant: str | None) -> list[dict[str, Any]]
     """What the national map called this field, in each year it was made."""
     readings = []
     for layer_id in ICF_VINTAGES:
-        response = get(f"{TERRAPIPE_OS_URL}/data/{geo_id}/{layer_id}", token=token, grant=grant)
+        response = get(f"{DPI_URL}/data/{geo_id}/{layer_id}", token=token, grant=grant)
         got, why = holds_data(response)
         year = layer_id[-4:]
         if not got:
@@ -2453,7 +2379,7 @@ def national_against_global(geo_id: str, token: str, grant: str | None) -> dict[
     """
     out: dict[str, Any] = {"national": {}, "global": {}, "why": ""}
 
-    national = get(f"{TERRAPIPE_OS_URL}/data/{geo_id}/icf_honduras_forest_cover_2024",
+    national = get(f"{DPI_URL}/data/{geo_id}/icf_honduras_forest_cover_2024",
                    token=token, grant=grant)
     got, why = holds_data(national)
     if got:
@@ -2462,7 +2388,7 @@ def national_against_global(geo_id: str, token: str, grant: str | None) -> dict[
         out["why"] = why
 
     for layer_id in GLOBAL_FOREST_LAYERS:
-        response = get(f"{TERRAPIPE_OS_URL}/data/{geo_id}/{layer_id}", token=token, grant=grant)
+        response = get(f"{DPI_URL}/data/{geo_id}/{layer_id}", token=token, grant=grant)
         got, why = holds_data(response)
         out["global"][layer_id] = (response.json() or {}).get("value") if got else None
     return out
@@ -2545,7 +2471,7 @@ def canopy_against_crop(label: str, hectares: float, geo_id: str, token: str,
     flag.
     """
     def dominant(layer_id: str) -> tuple[str, float]:
-        response = get(f"{TERRAPIPE_OS_URL}/data/{geo_id}/{layer_id}", token=token, grant=grant)
+        response = get(f"{DPI_URL}/data/{geo_id}/{layer_id}", token=token, grant=grant)
         got, _ = holds_data(response)
         value = (response.json() or {}).get("value") if got else None
         if not isinstance(value, dict) or not value:
@@ -2693,7 +2619,7 @@ def the_coffee_field(geo_ids: dict[str, str], token: str, grant: str | None) -> 
     for name, geo_id in geo_ids.items():
         if not geo_id:
             continue
-        response = get(f"{TERRAPIPE_OS_URL}/data/{geo_id}/icf_honduras_forest_cover_2024",
+        response = get(f"{DPI_URL}/data/{geo_id}/icf_honduras_forest_cover_2024",
                        token=token, grant=grant)
         got, _ = holds_data(response)
         if not got:
@@ -2825,9 +2751,8 @@ def coverage_scoreboard(ledger: "Ledger") -> list[Coverage]:
     """What was asked for against what the run could actually show.
 
     Written from the ledger rather than by hand, so it cannot claim a category
-    the run did not demonstrate. The four categories are the ones this notebook
-    was scoped to: deforestation rasters, pest and disease, weather, and
-    satellite vegetation.
+    the run did not demonstrate. The three categories are the ones this notebook
+    is scoped to: deforestation rasters, pest and disease, and weather.
     """
     def outcome_of(fragment: str) -> tuple[str, str]:
         for entry in ledger.steps:
@@ -2836,7 +2761,6 @@ def coverage_scoreboard(ledger: "Ledger") -> list[Coverage]:
         return SKIPPED, "no step in this run covered it"
 
     deforestation, why_def = outcome_of("screen each field")
-    ndvi, why_ndvi = outcome_of("NDVI")
     weather, why_weather = outcome_of("GFS")
 
     return [
@@ -2846,7 +2770,6 @@ def coverage_scoreboard(ledger: "Ledger") -> list[Coverage]:
                  "no layer of field-resolution pest or disease observations exists to "
                  "mount; see AG-013b"),
         Coverage("weather", "gfs_forecast", weather, why_weather),
-        Coverage("satellite vegetation", "ndvi_sentinel2", ndvi, why_ndvi),
     ]
 
 

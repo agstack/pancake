@@ -27,6 +27,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import os
+
 import pytest
 
 PANCAKE = Path(__file__).resolve().parents[2]
@@ -35,9 +37,11 @@ BUILDER = DEMO / "build_openscience_notebook.py"
 SUPPORT = DEMO / "openscience_demo.py"
 
 # Sibling repositories, by the same convention test_terrapipe_os_contract.py uses.
+# DPI_ROUTES_DIR names a checkout that declares the DPI layer service's routes;
+# the DPI is a hosted service, so its routes are skipped when none is present.
 AR2 = PANCAKE.parent / "ar2"
 AR2_HUB = PANCAKE.parent / "ar2-hub"
-TERRAPIPE_OS = PANCAKE.parent / "terrapipe-os"
+DPI_ROUTES = Path(os.environ.get("DPI_ROUTES_DIR") or PANCAKE.parent / "terrapipe-os")
 
 # The support module's names for each service, and where that service's routes
 # are declared. A URL built on od.NODE_URL is a claim about AR2.
@@ -45,7 +49,7 @@ SERVICE_OF_VARIABLE = {
     "NODE_URL": "ar2",
     "HUB_URL": "ar2-hub",
     "PANCAKE_URL": "pancake",
-    "TERRAPIPE_OS_URL": "terrapipe-os",
+    "DPI_URL": "dpi",
 }
 
 # f"{od.PANCAKE_URL}/grants/issue" in the notebook, and f"{PANCAKE_URL}/fieldlists"
@@ -66,7 +70,7 @@ def _matches(call: str, route: str) -> bool:
     """Whether a called path is served by a route, segment by segment.
 
     A route's path parameter takes any single segment, so the notebook asking
-    for ``/data/{}/ndvi_sentinel2`` -- where the layer id is a literal, because
+    for ``/data/{}/icf_honduras_forest_cover_2024`` -- where the layer id is a literal, because
     the notebook knows which layer it wants -- is served by ``/data/{}/{}``.
     Comparing the strings would call that a missing route.
     """
@@ -113,7 +117,7 @@ def _calls() -> set[tuple[str, str]]:
     return calls
 
 
-ROOTS = {"ar2": AR2, "ar2-hub": AR2_HUB, "terrapipe-os": TERRAPIPE_OS, "pancake": PANCAKE}
+ROOTS = {"ar2": AR2, "ar2-hub": AR2_HUB, "dpi": DPI_ROUTES, "pancake": PANCAKE}
 
 
 @pytest.fixture(scope="module")

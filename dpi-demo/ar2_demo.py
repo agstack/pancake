@@ -7,9 +7,9 @@ parcels from a public register, the perturbations that test what a field's name
 survives, and the comparison between what AR2 does with them and what the AR 1.x
 lineage does.
 
-One deliberate difference from ``openscience_demo``. That module blocks
-``terrapipe_os`` from being imported, because a demo of a remote node that
-quietly computed the answer locally would be a lie. Here the opposite holds:
+One deliberate difference from ``openscience_demo``. Every reading there comes
+from the remote DPI, because a demo of a remote service that quietly computed
+the answer locally would be a lie. Here the opposite holds:
 computing a GeoID locally, off the node, and getting the same string the node
 returns *is* the claim. So ``app.geoid_v2`` is imported on purpose, and the
 notebook shows the two agreeing rather than trusting either.

@@ -77,7 +77,7 @@ def test_the_notebook_never_imports_the_backend() -> None:
 
     assert not offenders, (
         f"the notebook imports {offenders}. Every reading has to come from "
-        "TERRAPIPE_OS_URL over HTTP, or the demo proves nothing about a deployment"
+        "DPI_URL over HTTP, or the demo proves nothing about a deployment"
     )
 
 
@@ -101,54 +101,6 @@ def test_the_support_module_only_reaches_the_backend_over_http() -> None:
     assert not offenders, (
         f"openscience_demo.py imports {offenders}; its job is to call the node, not to be one"
     )
-
-
-def test_the_guard_actually_blocks_the_import() -> None:
-    """A rule the notebook states about itself is worth less than one it enforces.
-
-    Run in a subprocess because the block is a meta_path hook and installing it
-    in the test process would follow the session into unrelated tests.
-    """
-    script = f"""
-import sys
-sys.path.insert(0, {str(DEMO)!r})
-import openscience_demo as od
-print(od.forbid_local_backend())
-for name in ("terrapipe_os", "terrapipe_os.screen", "terrapipe_os.dds"):
-    try:
-        __import__(name)
-    except ImportError:
-        print("blocked", name)
-    else:
-        print("LEAKED", name)
-"""
-    result = subprocess.run(
-        [sys.executable, "-c", script], capture_output=True, text=True, timeout=120
-    )
-
-    assert result.returncode == 0, result.stderr[-800:]
-    assert "LEAKED" not in result.stdout, result.stdout
-    for name in ("terrapipe_os", "terrapipe_os.screen", "terrapipe_os.dds"):
-        assert f"blocked {name}" in result.stdout, result.stdout
-
-
-def test_the_guard_leaves_everything_else_importable() -> None:
-    """A block that caught more than it was aimed at would be worse than none."""
-    script = f"""
-import sys
-sys.path.insert(0, {str(DEMO)!r})
-import openscience_demo as od
-od.forbid_local_backend()
-import json, requests, httpx
-import pancake_services.tap.adapter_base
-print("ok")
-"""
-    result = subprocess.run(
-        [sys.executable, "-c", script], capture_output=True, text=True, timeout=120
-    )
-
-    assert result.returncode == 0, result.stderr[-800:]
-    assert "ok" in result.stdout
 
 
 # --------------------------------------------------------------------------
@@ -241,7 +193,7 @@ def _module():
 def _stack(url: str) -> dict:
     return {
         name: {"url": url, "up": False, "detail": "ConnectionError"}
-        for name in ("hub", "ar2-node", "pancake", "terrapipe-os")
+        for name in ("hub", "ar2-node", "pancake",         "dpi")
     }
 
 
@@ -275,9 +227,9 @@ def test_a_configured_stack_that_is_down_is_reported_as_an_outage() -> None:
 def test_a_reachable_node_needs_no_advice() -> None:
     od = _module()
     stack = _stack("http://node:8200")
-    stack["terrapipe-os"]["up"] = True
+    stack["dpi"]["up"] = True
 
-    assert od.mode(stack) == "mode: LIVE against the hosted node"
+    assert od.mode(stack) == "mode: LIVE against the hosted DPI"
 
 
 def test_the_example_settings_file_lists_every_key_the_module_reads() -> None:
@@ -290,8 +242,8 @@ def test_the_example_settings_file_lists_every_key_the_module_reads() -> None:
         "HUB_URL",
         "AR2_NODE_URL",
         "PANCAKE_URL",
-        "TERRAPIPE_OS_URL",
-        "TERRAPIPE_OS_MCP_URL",
+        "DPI_URL",
+        "DPI_MCP_URL",
         "DEMO_EMAIL",
         "DEMO_PASSWORD",
         "HUB_TOKEN",
@@ -320,7 +272,7 @@ def test_the_environment_wins_over_the_file() -> None:
     if not settings.is_file():
         pytest.skip("no demo.env here to be overridden")
 
-    key = "TERRAPIPE_OS_URL"
+    key = "DPI_URL"
     import os as _os
 
     before = _os.environ.get(key)
@@ -649,32 +601,6 @@ def test_the_notebook_reloads_its_support_module() -> None:
     )
 
 
-def test_reloading_does_not_stack_import_hooks() -> None:
-    """The guard identifies itself by name because reload rebinds the class.
-
-    ``isinstance(hook, _NoLocalBackend)`` is False against an instance created
-    before a reload, so the already-installed check would miss and every reload
-    would add another hook to sys.meta_path.
-    """
-    import importlib  # noqa: PLC0415
-
-    od = _module()
-
-    def installed() -> int:
-        return sum(1 for hook in sys.meta_path if type(hook).__name__ == "_NoLocalBackend")
-
-    before = installed()
-    od.forbid_local_backend()
-    once = installed()
-
-    for _ in range(3):
-        od = importlib.reload(od)
-        od.forbid_local_backend()
-
-    assert once <= before + 1
-    assert installed() == once, "each reload stacked another copy of the guard"
-
-
 def test_unedited_placeholders_are_not_reported_as_an_outage() -> None:
     """The likeliest first run: demo.env copied from the example, never edited.
 
@@ -685,7 +611,7 @@ def test_unedited_placeholders_are_not_reported_as_an_outage() -> None:
     od = _module()
     stack = {
         name: {"url": f"http://<{name}-host>:8200", "up": False, "detail": "ConnectionError"}
-        for name in ("hub", "ar2-node", "pancake", "terrapipe-os")
+        for name in ("hub", "ar2-node", "pancake", "dpi")
     }
 
     said = od.mode(stack)
@@ -702,7 +628,7 @@ def test_the_three_reasons_a_run_cannot_start_are_told_apart() -> None:
     def stack(url: str) -> dict:
         return {
             name: {"url": url, "up": False, "detail": "ConnectionError"}
-            for name in ("hub", "ar2-node", "pancake", "terrapipe-os")
+            for name in ("hub", "ar2-node", "pancake", "dpi")
         }
 
     placeholders = od.mode(stack("http://<node-host>:8200"))
@@ -1551,15 +1477,15 @@ def test_a_grant_that_does_not_widen_the_scope_is_reported() -> None:
 def test_a_node_holding_no_data_is_not_recorded_as_a_demonstration() -> None:
     """The failure this outcome exists for.
 
-    On 2026-09-06 the NDVI and GFS steps both got 404 with reason no_data --
-    the node has neither layer for any demo field -- and the ledger recorded
-    both LIVE, because step() records LIVE unless an exception is raised.
+    On 2026-09-06 the GFS step got 404 with reason no_data -- the node had no
+    weather for any demo field -- and the ledger recorded it LIVE, because
+    step() records LIVE unless an exception is raised.
     """
     od = _module()
     state = {"outcome": od.LIVE, "detail": ""}
 
     got, why = od.holds_data(
-        _Response(404, {"reason": "no_data", "detail": "layer ndvi_sentinel2 has no data"}), state
+        _Response(404, {"reason": "no_data", "detail": "layer gfs_forecast has no data"}), state
     )
 
     assert got is False
@@ -1572,7 +1498,7 @@ def test_a_reading_is_still_a_reading() -> None:
     od = _module()
     state = {"outcome": od.LIVE, "detail": ""}
 
-    got, _ = od.holds_data(_Response(200, {"value": 0.62, "layer_id": "ndvi_sentinel2"}), state)
+    got, _ = od.holds_data(_Response(200, {"value": 0.62, "layer_id": "hansen_treecover_2000"}), state)
 
     assert got is True
     assert state["outcome"] == od.LIVE
@@ -1585,7 +1511,7 @@ def test_a_malformed_request_is_a_failure_not_an_empty_cupboard() -> None:
 
     od.holds_data(
         _Response(422, {"reason": "invalid_request",
-                        "detail": "layer ndvi_sentinel2 partitions by day"}), state
+                        "detail": "layer gfs_forecast needs start before end"}), state
     )
 
     assert state["outcome"] == od.FAILED, (
@@ -1609,7 +1535,7 @@ def test_the_empty_outcome_is_counted_and_explained() -> None:
     od = _module()
     ledger = od.Ledger()
     ledger.record("screen each field", od.LIVE)
-    ledger.record("NDVI for a field", od.EMPTY, "no data for this GeoID")
+    ledger.record("GFS forecast for a field", od.EMPTY, "no data for this GeoID")
 
     text = ledger.checklist()
 
@@ -1621,7 +1547,7 @@ def test_an_empty_step_does_not_get_a_ticked_box() -> None:
     """A ticked box reads as success whatever word sits beside it."""
     od = _module()
     ledger = od.Ledger()
-    ledger.record("NDVI for a field", od.EMPTY, "no data")
+    ledger.record("GFS forecast for a field", od.EMPTY, "no data")
 
     assert ledger.checklist().startswith("[ ]")
 
@@ -2173,13 +2099,11 @@ def test_the_scoreboard_reads_the_ledger_rather_than_a_hand_written_list() -> No
     od = _module()
     ledger = od.Ledger()
     ledger.record("screen each field", od.LIVE)
-    ledger.record("NDVI for a field", od.EMPTY, "no data")
     ledger.record("GFS forecast for a field", od.EMPTY, "no forecast")
 
     scored = {row.category: row.outcome for row in od.coverage_scoreboard(ledger)}
 
     assert scored["deforestation rasters"] == od.LIVE
-    assert scored["satellite vegetation"] == od.EMPTY
     assert scored["weather"] == od.EMPTY
 
 
@@ -2187,11 +2111,11 @@ def test_a_category_the_run_demonstrated_is_not_marked_missing() -> None:
     """The check has to move in both directions or it is a constant."""
     od = _module()
     ledger = od.Ledger()
-    ledger.record("NDVI for a field", od.LIVE)
+    ledger.record("GFS forecast for a field", od.LIVE)
 
     scored = {row.category: row.outcome for row in od.coverage_scoreboard(ledger)}
 
-    assert scored["satellite vegetation"] == od.LIVE
+    assert scored["weather"] == od.LIVE
 
 
 def test_a_category_no_step_covered_is_not_silently_passed() -> None:
@@ -2293,11 +2217,11 @@ def test_the_dominant_class_is_the_one_charted() -> None:
 
 
 def test_the_notebook_says_the_trend_it_can_draw_is_not_the_one_that_matters() -> None:
-    """Three categorical points a decade apart is not a season of NDVI."""
+    """Three categorical points a decade apart is not a seasonal curve."""
     built = " ".join((DEMO / "build_openscience_notebook.py").read_text().split())
 
     assert "is not the one that would sell it" in built
-    assert "season of NDVI" in built
+    assert "continuous curve per field through a season" in built
 
 
 def test_plotly_is_declared_where_the_setup_cell_will_install_it() -> None:

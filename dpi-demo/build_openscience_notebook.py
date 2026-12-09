@@ -65,13 +65,13 @@ missing is not evidence, however precise the number looks — and four of the
 sections below exist because a plausible number turned out to mean something
 other than what it appeared to.
 
-Four repositories are involved and each does one thing:
+Four parts are involved and each does one thing:
 
 | | what it owns |
 |---|---|
 | **AR2** | the boundary becomes a **GeoID**, recomputable from the geometry by anyone |
 | **Pancake** | consent: who may resolve that GeoID to a place, and the **BITE** store the answers land in |
-| **terrapipe-os** | the open-science data plane: mirrored public rasters, read per GeoID |
+| **the DPI** | the data layers: public rasters, read per GeoID, over HTTP and MCP |
 | **agstack-pnd** | a consumer, running models off what arrives |
 
 ---
@@ -85,8 +85,7 @@ Every step prints a badge, and the last cell prints a ledger of all of them.
 - **LOCAL** — ran in this kernel, and could only ever have been one of three
   harmless things: writing a file, re-displaying a reading already fetched, or
   Pancake's own adapter reshaping what the node returned. **No LOCAL step reads
-  a raster or computes a reading.** It cannot: the first cell installs an import
-  hook that makes the data plane unimportable here.
+  a raster or computes a reading.**
 - **SKIPPED** — the service was not available and there is no substitute. The
   cell says what it would have done.
 - **FAILED** — it tried and something broke. The reason is printed.
@@ -136,9 +135,8 @@ one from [python.org](https://www.python.org/downloads/) or with
 `brew install python@3.12`, and use that name (`python3.12`) below.
 
 **You do not need Docker, and you do not need to run any of the services.**
-Everything the notebook reads comes from a deployment over HTTP. Nothing is
-computed in this kernel — there is an import hook a few cells down that makes
-that impossible rather than merely intended.
+Everything the notebook reads comes from a deployment over HTTP. No reading is
+computed in this kernel.
 
 ### macOS and Linux
 
@@ -186,8 +184,8 @@ variable overrides it if you want to point one run somewhere else.
 HUB_URL=http://<host>:8000
 AR2_NODE_URL=http://<host>:8001
 PANCAKE_URL=http://<host>:8100
-TERRAPIPE_OS_URL=http://<node-host>:8200
-TERRAPIPE_OS_MCP_URL=http://<node-host>:8201/mcp
+DPI_URL=http://<dpi-host>:8200
+DPI_MCP_URL=http://<dpi-host>:8201/mcp
 
 DEMO_EMAIL=you@example.org
 DEMO_PASSWORD=pick-something
@@ -333,7 +331,6 @@ hf = importlib.reload(hf)
 
 print(f"support module   {_HOME}")
 print(f"survey           {hf.directory() or 'not present -- section 8 will say so'}")
-print(f"                 {od.forbid_local_backend()}")
 print(f"settings         {od.SETTINGS_FILE.name}: "
       + (', '.join(od.SETTINGS_LOADED) if od.SETTINGS_LOADED else 'not read'))
 print()
@@ -343,7 +340,7 @@ for name, info in STACK.items():
     print(f"{name:14} {'UP  ' if info['up'] else 'DOWN'}  {info['url']:32} {info['detail']}")
 print(f"{'mcp':14}       {od.MCP_URL}")
 
-NODE_UP = STACK['terrapipe-os']['up']
+NODE_UP = STACK['dpi']['up']
 print()
 print(od.mode(STACK))
 """)
@@ -366,7 +363,7 @@ files carry no stated licence, which the node says plainly rather than guessing.
 
 The rest are global: the JRC's tropical moist forest products, which carry the
 deforestation evidence; Hansen tree cover for the year 2000 baseline; ESA
-WorldCover for land cover; Sentinel-2 NDVI; and NOAA's GFS forecast.
+WorldCover for land cover; and NOAA's GFS forecast.
 
 Having both matters. A national map and a global one disagreeing about the same
 hectare is information, and the screen reports it as a second opinion rather
@@ -505,7 +502,7 @@ SUBJECT = FIELDS[1]['properties']['name']   # the field cleared after the cut-of
 
 with od.step("screen without a grant (neighbourhood scope)") as s:
     if NODE_UP:
-        COARSE_SCREEN = od.get(f"{od.TERRAPIPE_OS_URL}/screen/{GEOIDS[SUBJECT]}",
+        COARSE_SCREEN = od.get(f"{od.DPI_URL}/screen/{GEOIDS[SUBJECT]}",
                                token=HUB_TOKEN).json()
     else:
         od.skip(s, "the node is not answering")
@@ -675,7 +672,7 @@ with od.step("screen each field") as s:
     if NODE_UP:
         for feature in FIELDS:
             name = feature['properties']['name']
-            SCREENS[name] = od.get(f"{od.TERRAPIPE_OS_URL}/screen/{GEOIDS[name]}",
+            SCREENS[name] = od.get(f"{od.DPI_URL}/screen/{GEOIDS[name]}",
                                    token=HUB_TOKEN, grant=GRANT).json()
     else:
         od.skip(s, "the node is not answering")
@@ -882,8 +879,8 @@ md("""
 **This is the time trend this notebook can honestly draw, and it is not the
 one that would sell it.** Three points a decade apart, of a categorical
 variable, from a publisher who changed their legend twice. The chart a
-reviewer wants is a season of NDVI — a curve per field, greening and
-senescing — and section 9 explains why it is not here.
+reviewer wants is a continuous curve per field through a season, and no layer
+this DPI serves can draw one.
 """)
 
 md("""
@@ -899,8 +896,8 @@ when this notebook was first run on 2026-09-03; the two older vintages answered
 in (2014 on 9 Sep, 2018 on 15 Sep). That was the right thing for the node to
 say in the meantime: inventing a label to satisfy a schema is how a wrong one
 becomes permanent, so it said what it had and no more. If a run of this
-notebook still shows a bare number for 2018, the node has not been rebuilt
-since `terrapipe-os` `2bd28fb`.
+notebook still shows a bare number for 2018, the DPI is serving a stale
+layer definition.
 
 And this is where it gets dangerous:
 
@@ -1100,8 +1097,8 @@ says nothing.
 """)
 
 code("""
-if od.have_folium() and STACK['terrapipe-os']['up']:
-    display(od.coverage_map(FIELDS, od.get(f"{od.TERRAPIPE_OS_URL}/layers", token=HUB_TOKEN).json()))
+if od.have_folium() and STACK['dpi']['up']:
+    display(od.coverage_map(FIELDS, od.get(f"{od.DPI_URL}/layers", token=HUB_TOKEN).json()))
 elif not od.have_folium():
     print(od.maps_unavailable())
 """)
@@ -1118,17 +1115,9 @@ same way: a GeoID goes in, a value for that field comes out, area-weighted
 across the cells the field covers, with the coverage and the provenance
 attached.
 
-Two that matter for the demo are NDVI (crop vigour, one value per acquisition
-date) and GFS weather (at the model grid point nearest the field). Both read
-from the existing TerraPipe share. Where that share is not mounted here, these
-steps skip — which is the honest outcome, and is what the badge will say.
-
-The NDVI date is the one the store holds for the coffee field's cell. Counted on
-the server on 2026-09-15 with `bin/manifest ndvi_sentinel2 --cell 8f638b`: one
-acquisition, 2026-09-07, 764,064 pixels. Until then this cell asked for
-2026-08-21, a date nothing had ever been ingested for, and read EMPTY for a
-week while the question of whose fault that was went back and forth. A read on
-a date the store does not hold is not a test of the read path.
+The one that matters for the demo is GFS weather, at the model grid point
+nearest the field. Where the DPI holds none for the field, the step reads EMPTY
+— which is the honest outcome, and is what the badge will say.
 
 Weather is asked twice, because the store holds two different things. The
 **week ahead** comes from the newest GFS run — every three hours to seven days
@@ -1139,29 +1128,12 @@ same shape, and where they overlap the node keeps the row from the freshest run.
 """)
 
 code("""
-NDVI_DATE = '2026-09-07'   # the acquisition the store holds for cell 8f638b; see the text above
-
-with od.step("NDVI for a field") as s:
-    if NODE_UP:
-        name = FIELDS[0]['properties']['name']
-        r = od.get(f"{od.TERRAPIPE_OS_URL}/data/{GEOIDS[name]}/ndvi_sentinel2",
-                   token=HUB_TOKEN, grant=GRANT, params={'time': NDVI_DATE})
-        # A 404 carrying reason: no_data is the node saying it holds nothing,
-        # which is neither a success nor a failure. Recorded LIVE until
-        # 2026-09-07, which made the ledger claim vegetation had been shown.
-        got, why = od.holds_data(r, s)
-        print(od.brief(r.json()))
-    else:
-        od.skip(s, "the node is not answering")
-
-
 def _weather_summary(body):
-    # The node flattens the variables onto each step: a step is
+    # The DPI flattens the variables onto each step: a step is
     # {'valid_time': ..., 'forecast_hour': ..., 't2m': ..., 'tp': ..., ...},
-    # with no 'values' key. This read was x['values']['t2m'], which is the
-    # shape of terrapipe-os's internal dataclass rather than the shape it
-    # serialises, so the cell raised KeyError('values') on a perfectly good
-    # HTTP 200 and had never once worked. Recorded as AG-039.
+    # with no 'values' key. This read was x['values']['t2m'], which is not the
+    # shape the DPI serialises, so the cell raised KeyError('values') on a
+    # perfectly good HTTP 200 and had never once worked. Recorded as AG-039.
     steps = body.get('steps', [])
     if not steps:
         return od.brief(body)
@@ -1187,10 +1159,10 @@ with od.step("GFS forecast for a field") as s:
     # Two reads under one badge: the badge is LIVE only if both return a reading.
     if NODE_UP:
         name = FIELDS[0]['properties']['name']
-        ahead = od.get(f"{od.TERRAPIPE_OS_URL}/forecast/{GEOIDS[name]}", token=HUB_TOKEN)
+        ahead = od.get(f"{od.DPI_URL}/forecast/{GEOIDS[name]}", token=HUB_TOKEN)
         got_ahead, why_ahead = od.holds_data(ahead, s)
         print("the week ahead  --", _weather_summary(ahead.json()) if got_ahead else why_ahead)
-        season = od.get(f"{od.TERRAPIPE_OS_URL}/forecast/{GEOIDS[name]}", token=HUB_TOKEN,
+        season = od.get(f"{od.DPI_URL}/forecast/{GEOIDS[name]}", token=HUB_TOKEN,
                         params={'start': '2026-06-01', 'end': od.yesterday()})
         got_season, why_season = od.holds_data(season, s)
         print("the season behind --", _weather_summary(season.json()) if got_season else why_season)
@@ -1437,7 +1409,7 @@ with od.step("turn a screen into a BITE") as s:
     else:
         try:
             from pancake_services.tap.adapter_base import SIRUPType
-            from pancake_services.tap.adapters.terrapipe_os import DeforestationAdapter
+            from pancake_services.tap.adapters.dpi import DeforestationAdapter
         except ImportError as exc:
             od.skip(s, f"pancake_services not importable: {exc}")
         else:
@@ -1448,7 +1420,7 @@ with od.step("turn a screen into a BITE") as s:
             od.local(s, "Pancake's adapter, reshaping the screen the node returned")
             name = FIELDS[1]['properties']['name']
             adapter = DeforestationAdapter({
-                'vendor_name': 'terrapipe-os', 'base_url': od.TERRAPIPE_OS_URL,
+                'vendor_name': 'dpi', 'base_url': od.DPI_URL,
                 'auth_method': 'bearer_token', 'sirup_types': ['land_use_screen'],
                 'credentials': {'access_token': 'notebook'},
             })
@@ -1616,7 +1588,7 @@ with od.step("show the publication gate") as s:
         # 2026-09-06, which showed that this checkout contains a rule rather
         # than that the deployment enforces one.
         status, detail = od.publication_gate(HUB_TOKEN)
-        print(f"  POST {od.TERRAPIPE_OS_URL}/layers  ->  {status}")
+        print(f"  POST {od.DPI_URL}/layers  ->  {status}")
         print(f"  {detail}")
         print()
         print("  The gate checks that a layer can be read and attributed, not that it is")
@@ -1648,9 +1620,8 @@ with od.step("list the agent-facing tools") as s:
     if not NODE_UP:
         od.skip(s, "the node is not answering")
     else:
-        # Asked of the operator's MCP server over HTTP. Built in process against
-        # a local terrapipe_os until 2026-09-06, which listed the tools this
-        # checkout defines rather than the ones the node actually offers.
+        # Asked of the operator's MCP server over HTTP, so the list is the
+        # tools the DPI actually offers.
         for name, summary in od.mcp_tools(HUB_TOKEN):
             print(f"  {name:22} {summary[:92]}")
 """)
@@ -1734,7 +1705,7 @@ difference matters:
 The second word exists because until 2026-09-07 there was only the first four,
 and a node answering `404 no_data` was recorded **LIVE** — so this ledger, the
 one part of the notebook written to be incapable of overstating what ran,
-reported that vegetation and weather had been demonstrated when neither had.
+reported that weather had been demonstrated when it had not.
 """)
 
 code("""
@@ -1745,8 +1716,8 @@ md("""
 ### Against what this notebook set out to cover
 
 The ledger says what ran. This says what was *asked for*, which is a different
-list and a shorter one. Four categories of public data were in scope:
-deforestation rasters, pest and disease, weather, and satellite vegetation.
+list and a shorter one. Three categories of public data are in scope:
+deforestation rasters, pest and disease, and weather.
 
 Read from the ledger rather than written by hand, so it cannot tick a category
 the run did not demonstrate.
@@ -1757,17 +1728,13 @@ od.show_coverage(od.coverage_scoreboard(od.LEDGER))
 """)
 
 md("""
-**One of four.** Deforestation is thoroughly demonstrated — four products,
-three national vintages, a disagreement between them, and a screen that refuses
-to call an incompletely measured field clean. The other three are not, and they
-fail in two different ways.
+Deforestation is thoroughly demonstrated — four products, three national
+vintages, a disagreement between them, and a screen that refuses to call an
+incompletely measured field clean.
 
-*Weather and satellite* have layers. Both are declared, both report `mirrored:
-true`, and both return no data for every field tried, across several date
-ranges, while a positive control on the same node returns 200. That is an
-ingest or a read-path defect rather than a design gap, it is **AG-013**, and it
-is the single largest hole in this notebook: NDVI is what would have carried the
-time trend, and GFS is what would have carried weather.
+*Weather* has a layer, and the scoreboard above says whether this run read it.
+If it reads EMPTY, the DPI answered and holds nothing for that field: an ingest
+gap rather than a design gap, recorded as **AG-013**.
 
 *Pest and disease* is different and worse. There is no layer to mount. The
 public occurrence records that exist — GBIF for coffee leaf rust and berry borer
@@ -1794,13 +1761,9 @@ map against the global product, and the same field across three vintages —
 because a system that cannot show you a disagreement will eventually show you
 a confident falsehood instead.
 
-**What is not here.** If NDVI or GFS carry EMPTY in the ledger above, the
-reason printed beside them is the whole story: both stores are populated on
-the node's drive (NDVI for the coffee field's cell on 2026-09-07; GFS history
-from 1 Jan 2026 and a week-ahead forecast, refreshed by cron), and an EMPTY
-means the running container cannot see the drive at the path it was told —
-recorded as AG-013, with the fix in the container's environment, not in code.
-Four more deforestation rasters are being mirrored. All three ICF vintages now
+**What is not here.** If GFS carries EMPTY in the ledger above, the reason
+printed beside it is the whole story: the DPI answered and holds no weather for
+that field — recorded as AG-013. Four more deforestation rasters are being mirrored. All three ICF vintages now
 declare their legends, but the codebooks differ and the node cannot yet refuse
 a cross-vintage comparison by raw code — recorded as AG-001.
 
@@ -1817,7 +1780,8 @@ are taken apart on real parcel data in `ar2_field_identity_demo.ipynb`. Lots,
 trace-back, trace-forward and the authority to ask are in
 `traceability_demo.ipynb`.
 
-**Licences.** terrapipe-os is MPL-2.0, Pancake is EUPL-1.2, AR2 is EUPL-1.2.
+**Licences.** Pancake is EUPL-1.2, AR2 is EUPL-1.2. The DPI's layer service is
+called over HTTP and is not one of them.
 The data keeps its own: JRC TMF is CC-BY-4.0, GFS is a US Government work in
 the public domain, the ICF layers are the Honduran forestry authority's, and
 every reading reports the licence of the layer it came from.

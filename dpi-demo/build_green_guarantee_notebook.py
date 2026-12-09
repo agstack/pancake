@@ -88,7 +88,7 @@ code(shared_setup())
 md("""
 ## 1. Who is answering
 
-Four hosted services and three checkouts on this machine. The hosted services
+Four hosted services and two checkouts on this machine. The hosted services
 are what the other three notebooks use; the checkouts hold tonight's code for
 the pieces the hosted services do not yet have, and the ledger names the commit
 wherever one of them is used.
@@ -234,7 +234,7 @@ with od.step("a coordinate plot is a peer through screen and filing", outcome=od
     if filed["problems"] or filed["geometry"] != "Point" or "refused" not in refused:
         raise RuntimeError("the point filing did not come out as a valid Point with an Area")
     od.local(s, "AR2 builds the filing from the checkout here; the two rules the EU applies to a "
-                "Point are checked in this process, and in terrapipe-os by dds.validate")
+                "Point are checked in this process")
 """)
 
 # ==========================================================================
@@ -290,7 +290,7 @@ with od.step("consent grants for the screen (Pancake)") as s:
 md("""
 ## 6. Step 5b — the screen, with the grant (LIVE)
 
-One call per plot to the hosted terrapipe-os node, presenting the grant. The
+One call per plot to the hosted DPI, presenting the grant. The
 verdict is the regulation's question with a date in it — *was any of this
 cleared after 31 December 2020* — read from the JRC year-of-first-deforestation
 product, with the national forestry authority's 2018 and 2024 maps as a second
@@ -312,7 +312,7 @@ with od.step("screen four plots at field scope") as s:
 """)
 
 md("""
-## 7. Steps 10–11 — the three-valued class, and *which evidence settled it* (LOCAL — `terrapipe-os 18a7f72`)
+## 7. Steps 10–11 — the three-valued class, and *which evidence settled it* (LIVE)
 
 Whisp, the FAO tool the SRS names as the risk service, answers **low**,
 **high** or **more information needed**. A lender's system built for that
@@ -327,26 +327,20 @@ before the cut-off** in the JRC product; or **no tree cover to lose** in ESA
 WorldCover. What none of those settles is `more_info_needed`, with the paths
 tried listed so the field agent knows which piece of evidence would close it.
 
-The hosted node does not have this yet: the readings above are LIVE and the
-classification runs here over them. After the redeploy the node returns `risk`
-itself and this step turns LIVE without a change to the notebook.
+The DPI returns the class with each screen above; this step reads it and
+computes nothing. A screen that came back without one fails the step.
 """)
 
 code("""
 RISK = {}
-with od.step("risk class from the evidence", outcome=od.LOCAL) as s:
+with od.step("risk class from the evidence") as s:
     rows = []
     for name, screen in SCREEN.items():
         RISK[name] = gg.classify(screen)
         rows.append((name, screen, RISK[name]))
     gg.show_classes(rows)
-    where = {r["computed"] for r in RISK.values()}
-    if where == {"by the node"}:
-        s["outcome"] = od.LIVE
-        s["detail"] = "the node returned the class itself"
-    else:
-        od.local(s, f"classifier terrapipe-os {gg.checkouts()['terrapipe-os']} over the node's evidence; "
-                    f"rule set {next(iter(RISK.values()))['rule_set_version']}")
+    s["detail"] = (f"the DPI returned the class itself; "
+                   f"rule set {next(iter(RISK.values()))['rule_set_version']}")
 """)
 
 md("""

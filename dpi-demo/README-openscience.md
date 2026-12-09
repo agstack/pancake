@@ -17,16 +17,13 @@ walking the graph in both directions), and
 Micro-Credit System's 27 steps on DPI rails: a plot, a consent, a screen that
 comes out as *low / high / more information needed* with the evidence named,
 and a guarantee the lender can verify and the guarantor can revoke). The fourth
-uses code from three local checkouts for the pieces the hosted services do not
-yet have, and labels every such step `LOCAL` with the commit it ran on; its
-support module never imports the terrapipe-os backend — the classification
-rules are lifted from `screen.py` by source, so no reading can be computed
-in the kernel.
+uses code from local AR2 and Pancake checkouts for the pieces the hosted
+services do not yet have, and labels every such step `LOCAL` with the commit it
+ran on; the risk class itself comes back from the DPI with each screen.
 
 **You do not need Docker, and you do not run any of the services.** They are
-somebody's deployment; you are a client of it. Nothing is computed in your
-kernel — there is an import hook in the first cell that makes that impossible
-rather than merely intended.
+somebody's deployment; you are a client of it. No reading is computed in your
+kernel.
 
 ---
 
@@ -119,15 +116,15 @@ angle-bracketed parts:
 HUB_URL=http://<host>:8000
 AR2_NODE_URL=http://<host>:8001
 PANCAKE_URL=http://<host>:8100
-TERRAPIPE_OS_URL=http://<node-host>:8200
-TERRAPIPE_OS_MCP_URL=http://<node-host>:8201/mcp
+DPI_URL=http://<dpi-host>:8200
+DPI_MCP_URL=http://<dpi-host>:8201/mcp
 
 DEMO_EMAIL=you@example.org
 DEMO_PASSWORD=pick-something
 ```
 
 **The addresses** come from whoever runs the deployment. The first four are
-AR2's hub and registry, Pancake, and the terrapipe-os node; the node is often on
+AR2's hub and registry, Pancake, and the DPI layer service; the DPI is often on
 a different host from the rest.
 
 **The account is yours to invent.** It is registered on the hub the first time
@@ -139,7 +136,7 @@ needs a kernel restart**. A real environment variable overrides it, which is how
 you point one run somewhere else without editing anything:
 
 ```bash
-TERRAPIPE_OS_URL=http://other-node:8200 jupyter lab
+DPI_URL=http://other-dpi:8200 jupyter lab
 ```
 
 `demo.env` is gitignored. It names a deployment and holds a password, so it is
@@ -159,15 +156,14 @@ Two things to check in its output:
 ```
 dependencies     all present
 support module   /path/to/pancake/dpi-demo
-                 local terrapipe-os backend blocked: ...
 settings         demo.env: HUB_URL, AR2_NODE_URL, PANCAKE_URL, ...
 
 hub            UP    http://...:8000    HTTP 200
 ar2-node       UP    http://...:8001    HTTP 200
 pancake        UP    http://...:8100    HTTP 200
-terrapipe-os   UP    http://...:8200    HTTP 200
+dpi            UP    http://...:8200    HTTP 200
 
-mode: LIVE against the hosted node
+mode: LIVE against the hosted DPI
 ```
 
 `settings` should list the keys from your `demo.env`, and the four services
@@ -240,7 +236,8 @@ they are: each was chosen by scanning the ingested national rasters for a cell
 that genuinely tells its story. The rasters, the readings, the verdicts and the
 layer definitions are all real.
 
-**Licences.** terrapipe-os is MPL-2.0; Pancake and AR2 are EUPL-1.2. The data
+**Licences.** Pancake and AR2 are EUPL-1.2; the DPI's layer service is called
+over HTTP and is not one of them. The data
 keeps its own — JRC TMF is CC-BY-4.0, GFS is a US Government work in the public
 domain, the ICF layers are the Honduran forestry authority's — and every reading
 reports the licence of the layer it came from.

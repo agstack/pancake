@@ -1,16 +1,10 @@
-"""The demo fields are readable from this repository alone, and have not drifted.
+"""The demo fields are readable from this repository alone.
 
-``terrapipe-os`` is private; ``pancake`` is not. The open-science notebook is
-the artefact an outside reviewer is asked to read, so anything it needs before
-it can reach a service has to live here. Until 2026-09-02 the four demo fields
-were resolved out of ``terrapipe-os/examples``, which meant a reviewer without
-access to that repository could not get past the notebook's opening section --
-the one part that needs no services at all.
-
-So the file is vendored, and preferred even when terrapipe-os is present, so
-that the demo behaves the same for someone who has both repositories and
-someone who has one. The cost of a vendored copy is that it can go stale, which
-is what the drift test below is for.
+The open-science notebook is the artefact an outside reviewer is asked to read,
+so anything it needs before it can reach a service has to live here. Until
+2026-09-02 the four demo fields were resolved out of a private repository,
+which meant a reviewer without access to it could not get past the notebook's
+opening section -- the one part that needs no services at all.
 """
 
 from __future__ import annotations
@@ -23,7 +17,6 @@ import pytest
 PANCAKE = Path(__file__).resolve().parents[2]
 DEMO = PANCAKE / "dpi-demo"
 VENDORED = DEMO / "honduras_demo_fields.geojson"
-UPSTREAM = PANCAKE.parent / "terrapipe-os" / "examples" / "honduras_demo_fields.geojson"
 
 
 @pytest.fixture(scope="module")
@@ -33,8 +26,7 @@ def vendored() -> dict:
 
 def test_the_fields_are_in_this_repository() -> None:
     assert VENDORED.is_file(), (
-        "the demo fields are not vendored, so the notebook cannot list them without "
-        "access to the private terrapipe-os repository"
+        "the demo fields are not in this repository, so the notebook cannot list them"
     )
 
 
@@ -70,27 +62,15 @@ def test_the_expected_values_came_from_the_stores_rather_than_being_asserted(ven
         assert "expected" in feature["properties"]
 
 
-def test_the_notebook_prefers_the_vendored_copy() -> None:
-    """Otherwise the demo behaves differently for someone who has both repos."""
-    source = (DEMO / "openscience_demo.py").read_text(encoding="utf-8")
-    vendored_at = source.index("_VENDORED_FIELDS if")
-    upstream_at = source.index("else _UPSTREAM_FIELDS")
+def test_the_notebook_reads_the_copy_in_this_repository(monkeypatch) -> None:
+    """Otherwise the demo behaves differently depending on what else is checked out."""
+    import importlib.util  # noqa: PLC0415
+    import sys  # noqa: PLC0415
 
-    assert vendored_at < upstream_at
+    monkeypatch.delenv("DEMO_FIELDS", raising=False)
+    spec = importlib.util.spec_from_file_location("_fields_probe", DEMO / "openscience_demo.py")
+    module = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, spec.name, module)
+    spec.loader.exec_module(module)
 
-
-@pytest.mark.skipif(not UPSTREAM.is_file(), reason="terrapipe-os is not cloned beside pancake")
-def test_the_vendored_copy_has_not_drifted_from_the_one_it_was_copied_from() -> None:
-    """The standing cost of vendoring, paid here rather than discovered later.
-
-    A stale copy is worse than no copy: the notebook would screen fields chosen
-    against a different set of rasters and compare them to expectations from
-    that other run, and every number would look plausible.
-    """
-    mine = json.loads(VENDORED.read_text(encoding="utf-8"))
-    theirs = json.loads(UPSTREAM.read_text(encoding="utf-8"))
-
-    assert mine == theirs, (
-        "dpi-demo/honduras_demo_fields.geojson differs from terrapipe-os/examples. "
-        "Re-copy it after running bin/place-demo-fields."
-    )
+    assert module.DEMO_FIELDS.resolve() == VENDORED.resolve()

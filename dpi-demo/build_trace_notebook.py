@@ -622,7 +622,8 @@ container sailed. The graph is the demonstration; the commerce is a story.
 
 ### Licences
 
-AR2 and Pancake are EUPL-1.2, terrapipe-os is MPL-2.0.
+AR2 and Pancake are EUPL-1.2. The DPI's layer service is called over HTTP and
+is not one of them.
 """)
 
 

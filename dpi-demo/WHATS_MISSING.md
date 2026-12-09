@@ -8,14 +8,14 @@ rather than a happy path.
 
 ## 1. Weather is synthesized, not truly hourly
 
-- **Now:** TerraPipe's deployed endpoint returns daily/coarse GFS stats; we
-  synthesize hourly (sinusoidal diurnal cycle) exactly like the NOAA provider,
-  and mark every BITE `resolution: hourly-synthesized-from-daily`. Offline, the
-  `seed` adapter generates deterministic weather.
-- **Needed:** a real TerraPipe **TP-1 hourly** API (and/or ERA5-Land, station
-  networks) so disease models that depend on genuine leaf-wetness and overnight
-  RH dynamics get real inputs, not a smooth curve. The adapter is structured so
-  only `_to_daily_records`/one method changes when that ships.
+- **Now:** the DPI serves the GFS forecast at three-hour steps; where only
+  coarser figures are available we synthesize hourly (sinusoidal diurnal cycle)
+  exactly like the NOAA provider, and mark every BITE
+  `resolution: hourly-synthesized-from-daily`. Offline, the `seed` adapter
+  generates deterministic weather.
+- **Needed:** a genuinely hourly source (ERA5-Land, station networks) so
+  disease models that depend on genuine leaf-wetness and overnight RH dynamics
+  get real inputs, not a smooth curve.
 
 ## 2. Registry trust is pinned, not native
 
