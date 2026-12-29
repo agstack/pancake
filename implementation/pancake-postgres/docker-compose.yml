@@ -7,7 +7,7 @@ services:
       POSTGRES_PASSWORD: pancake_pass
       POSTGRES_DB: pancake_poc
     ports:
-      - "${POSTGRES_PORT:-15432}:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-15432}:5432"
     volumes:
       - pancake_pgdata:/var/lib/postgresql/data
     healthcheck:

@@ -17,6 +17,8 @@ from typing import Dict, List, Any, Optional
 from datetime import datetime
 from enum import Enum
 import importlib
+import os
+import re
 import yaml
 
 
@@ -246,6 +248,16 @@ class TAPAdapterFactory:
             config = yaml.safe_load(f)
         
         for vendor_config in config.get('vendors', []):
+            credentials = vendor_config.get('credentials') or {}
+            names = [n for v in credentials.values() for n in re.findall(r'\$\{(\w+)\}', str(v))]
+            missing = [n for n in names if not os.getenv(n)]
+            if missing:
+                print(f"⚠️ Skipping TAP vendor {vendor_config.get('vendor_name')}: set {', '.join(missing)}")
+                continue
+            vendor_config['credentials'] = {
+                k: re.sub(r'\$\{(\w+)\}', lambda m: os.environ[m[1]], str(v))
+                for k, v in credentials.items()
+            }
             self.register_adapter(vendor_config)
     
     def register_adapter(self, config: Dict[str, Any]):
@@ -297,7 +309,12 @@ class TAPAdapterFactory:
 
 
 # Helper function for common BITE creation
-def create_bite_from_sirup(sirup: Dict[str, Any], bite_type: str, additional_tags: List[str] = None) -> Dict[str, Any]:
+def create_bite_from_sirup(
+    sirup: Dict[str, Any],
+    bite_type: str,
+    additional_tags: List[str] = None,
+    geoid: str = None
+) -> Dict[str, Any]:
     """
     Helper function to create a BITE from SIRUP data
     
@@ -305,6 +322,8 @@ def create_bite_from_sirup(sirup: Dict[str, Any], bite_type: str, additional_tag
         sirup: SIRUP data dict
         bite_type: BITE type string
         additional_tags: Optional additional tags
+        geoid: GeoID for the header (default: the SIRUP's own). Pass it here:
+            setting it on the finished BITE breaks the hash.
     
     Returns:
         BITE dict with Header, Body, Footer
@@ -322,7 +341,7 @@ def create_bite_from_sirup(sirup: Dict[str, Any], bite_type: str, additional_tag
     
     bite_id = str(ULID())
     timestamp = sirup.get('timestamp', datetime.utcnow().isoformat() + 'Z')
-    geoid = sirup.get('geoid', '')
+    geoid = geoid or sirup.get('geoid', '')
     
     header = {
         "id": bite_id,

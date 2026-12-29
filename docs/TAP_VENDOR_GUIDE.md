@@ -336,12 +336,9 @@ class YourVendorAdapter(TAPAdapter):
         bite = create_bite_from_sirup(
             sirup=sirup,
             bite_type="weather_forecast",
-            additional_tags=["weather", "forecast", "your_vendor"]
+            additional_tags=["weather", "forecast", "your_vendor"],
+            geoid=geoid
         )
-        
-        # Override geoid if needed
-        if geoid:
-            bite["Header"]["geoid"] = geoid
         
         return bite
 ```

@@ -41,6 +41,12 @@ def test_verify_chain_detects_tampering():
     assert MEAL.verify_chain(packets) is False
 
 
+def test_verify_chain_detects_edited_text():
+    _, packets = _build_chain()
+    packets[1]["sip_data"] = {"text": "tampered"}  # hashes left as they were
+    assert MEAL.verify_chain(packets) is False
+
+
 def test_create_with_initial_packet_sets_root_hash():
     meal = MEAL.create(
         "field_visit",
