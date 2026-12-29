@@ -291,6 +291,11 @@ class MEAL:
                 print(f"Invalid sequence number: expected {i+1}, got {packet['sequence']['number']}")
                 return False
             
+            # Verify content: the packet hash only covers the stored content_hash
+            if packet['cryptographic']['content_hash'] != MEAL._compute_content_hash(packet):
+                print(f"Content changed in packet {i+1}")
+                return False
+            
             # Verify packet hash
             expected_hash = MEAL._compute_packet_hash(packet, previous_hash)
             

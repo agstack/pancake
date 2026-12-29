@@ -39,7 +39,9 @@ jobs:
           pip install -r services/requirements.txt
 
       - name: Legacy + regression tests
-        run: python -m pytest tests -q
+        run: |
+          pip install numpy==2.3.5  # used by implementation/tap_adapters.py
+          python -m pytest tests -q
 
       - name: Lint with ruff
         run: |

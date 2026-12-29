@@ -249,7 +249,7 @@ params = {
     'end_date': '2024-11-01'
 }
 headers = {
-    'secretkey': 'dkpnSTZVeWRhWG5NNmdpY2xPM2kzNnJ3cXJkbWpFaQ==',
+    'secretkey': 'YOUR_TERRAPIPE_SECRET',
     'client': 'Dev'
 }
 r = requests.get(url, headers=headers, params=params)

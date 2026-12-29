@@ -14,7 +14,7 @@ load_dotenv(REPO_ROOT / ".env")
 
 
 def _read_db_port_from_file() -> str:
-    port_file = REPO_ROOT / "implementation" / "pancake_poc" / ".pancake_db_port"
+    port_file = REPO_ROOT / "implementation" / ".pancake_db_port"  # written by setup_postgres_docker.sh
     if port_file.exists():
         return port_file.read_text().strip()
     return "15432"  # sensible default
@@ -34,13 +34,13 @@ class Settings:
     openai_api_key: str = os.getenv("OPENAI_API_KEY") or ""
 
     db_port: str = os.getenv("DB_PORT") or _read_db_port_from_file()
-    pancake_db_name: str = os.getenv("PANCAKE_DB_NAME", "pancake_poc")
-    traditional_db_name: str = os.getenv("TRADITIONAL_DB_NAME", "traditional_poc")
-    db_user: str = os.getenv("PANCAKE_DB_USER", "pancake_user")
-    db_password: str = os.getenv("PANCAKE_DB_PASS", "pancake_pass")
-    db_host: str = os.getenv("PANCAKE_DB_HOST", "localhost")
+    pancake_db_name: str = os.getenv("PANCAKE_DB_NAME") or "pancake_poc"
+    traditional_db_name: str = os.getenv("TRADITIONAL_DB_NAME") or "traditional_poc"
+    db_user: str = os.getenv("PANCAKE_DB_USER") or "pancake_user"
+    db_password: str = os.getenv("PANCAKE_DB_PASS") or "pancake_pass"
+    db_host: str = os.getenv("PANCAKE_DB_HOST") or "localhost"
 
-    tap_http_timeout: int = int(os.getenv("TAP_HTTP_TIMEOUT", "30"))
+    tap_http_timeout: int = int(os.getenv("TAP_HTTP_TIMEOUT") or 30)
     bite_schema_version: str = "1.0"
 
 

@@ -38,9 +38,9 @@ class TAPClient:
             if response.status_code == 200:
                 data = response.json()
                 dates = data.get("dates", [])
-                # Ensure we always return a list of strings
+                # The API ignores the range and returns every date it has
                 if isinstance(dates, list):
-                    return [str(d) for d in dates]
+                    return [str(d) for d in dates if start_date <= str(d) <= end_date]
                 return []
             else:
                 print(f"Error fetching SIRUP dates: HTTP {response.status_code} - {response.text}")
@@ -126,7 +126,8 @@ class TAPClient:
                 "vendor": "terrapipe.io",
                 "auto_generated": True
             },
-            tags=["satellite", "ndvi", "vegetation", "automated", "polygon"]
+            tags=["satellite", "ndvi", "vegetation", "automated", "polygon"],
+            timestamp=f"{date}T00:00:00Z"
         )
 
         return bite

@@ -126,14 +126,16 @@ class TerrapipeNDVIAdapter(TAPAdapter):
             return None
         
         ndvi_array = np.array(ndvi_values)
+        image_date = vendor_data.get("_query_date")
         
         sirup = {
             "sirup_type": sirup_type.value,
             "vendor": self.vendor_name,
-            "timestamp": datetime.utcnow().isoformat() + "Z",
+            # When the image was taken, not when we fetched it
+            "timestamp": f"{image_date}T00:00:00Z" if image_date else datetime.utcnow().isoformat() + "Z",
             "geoid": vendor_data.get("_query_geoid", ""),
             "data": {
-                "date": vendor_data.get("_query_date"),
+                "date": image_date,
                 "boundary": vendor_data.get("boundary_geoDataFrameDict"),
                 "ndvi_image": ndvi_img,
                 "ndvi_stats": {
@@ -167,12 +169,9 @@ class TerrapipeNDVIAdapter(TAPAdapter):
         bite = create_bite_from_sirup(
             sirup=sirup,
             bite_type="imagery_sirup",
-            additional_tags=["satellite", "ndvi", "vegetation", "polygon"]
+            additional_tags=["satellite", "ndvi", "vegetation", "polygon"],
+            geoid=geoid
         )
-        
-        # Override geoid if provided
-        if geoid:
-            bite["Header"]["geoid"] = geoid
         
         return bite
 
@@ -204,7 +203,7 @@ class SoilGridsAdapter(TAPAdapter):
         lon = params.get('lon')
         analysis_type = params.get('analysis_type', 'profile')
         
-        if not lat or not lon:
+        if lat is None or lon is None:
             print("⚠️ SoilGrids requires lat/lon coordinates")
             return None
         
@@ -353,7 +352,7 @@ class SoilGridsAdapter(TAPAdapter):
             'sand': {'name': 'Sand', 'factor': 10.0, 'unit': '%'},
             'silt': {'name': 'Silt', 'factor': 10.0, 'unit': '%'},
             'nitrogen': {'name': 'Nitrogen', 'factor': 100.0, 'unit': 'g/kg'},
-            'ocd': {'name': 'Org. C Density', 'factor': 10.0, 'unit': 'kg/dm³'},
+            'ocd': {'name': 'Org. C Density', 'factor': 10.0, 'unit': 'kg/m³'},
             'phh2o': {'name': 'pH', 'factor': 10.0, 'unit': 'pH'},
             'soc': {'name': 'Org. Carbon', 'factor': 10.0, 'unit': 'g/kg'}
         }
@@ -371,7 +370,11 @@ class SoilGridsAdapter(TAPAdapter):
             info = property_info[prop_code]
             for depth_data in layer.get('depths', []):
                 depth_label = depth_data.get('label')
-                values = depth_data.get('values', {})
+                # SoilGrids sends null where it has no data (water, cities)
+                values = {
+                    k: None if v is None else v / info['factor']
+                    for k, v in depth_data.get('values', {}).items()
+                }
                 
                 profile_data.append({
                     'property': info['name'],
@@ -379,10 +382,10 @@ class SoilGridsAdapter(TAPAdapter):
                     'unit': info['unit'],
                     'depth_label': depth_label,
                     'depth_cm': depth_midpoints.get(depth_label, 0),
-                    'mean': values.get('mean', 0) / info['factor'],
-                    'q05': values.get('Q0.05', 0) / info['factor'],
-                    'q50': values.get('Q0.5', 0) / info['factor'],
-                    'q95': values.get('Q0.95', 0) / info['factor']
+                    'mean': values.get('mean'),
+                    'q05': values.get('Q0.05'),
+                    'q50': values.get('Q0.5'),
+                    'q95': values.get('Q0.95')
                 })
         
         sirup = {
@@ -462,11 +465,9 @@ class SoilGridsAdapter(TAPAdapter):
         bite = create_bite_from_sirup(
             sirup=sirup,
             bite_type=bite_type,
-            additional_tags=tags
+            additional_tags=tags,
+            geoid=geoid
         )
-        
-        if geoid:
-            bite["Header"]["geoid"] = geoid
         
         return bite
 
@@ -610,11 +611,9 @@ class TerrapipeGFSAdapter(TAPAdapter):
         bite = create_bite_from_sirup(
             sirup=sirup,
             bite_type="weather_forecast",
-            additional_tags=["weather", "forecast", "gfs", "polygon"]
+            additional_tags=["weather", "forecast", "gfs", "polygon"],
+            geoid=geoid
         )
-        
-        if geoid:
-            bite["Header"]["geoid"] = geoid
         
         return bite
 

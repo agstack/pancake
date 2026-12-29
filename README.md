@@ -36,15 +36,16 @@ cd pancake
 chmod +x implementation/setup_postgres_docker.sh
 
 # Set up dockerised PostgreSQL with pgvector
-bash implementation/setup_postgres_docker.sh
-or
 ./implementation/setup_postgres_docker.sh
 
-# Install dependencies
+# Install dependencies (Python 3.11+)
 pip install -r implementation/requirements_poc.txt
 
+# Add your API keys: copy the sample, then edit .env
+cp .env.sample .env
+
 # Run POC notebook
-jupyter notebook implementation/POC_Nov20_BITE_PANCAKE.ipynb
+jupyter notebook implementation/POC_Nov20_BITE_PANCAKE_docker.ipynb
 ```
 
 **See**: `implementation/POC_README.md` for detailed setup instructions
@@ -199,7 +200,7 @@ eudr_report = eudr_compliance.generate_eudr_report(shipment_geoid='shipment-123'
 - **Database**: PostgreSQL 14+ with pgvector extension
 - **AI/ML**: OpenAI GPT-4 (embeddings and queries), local models supported
 - **Blockchain**: Hyperledger Fabric (payments), Hyperledger Indy/Aries (identity)
-- **Languages**: Python 3.9+
+- **Languages**: Python 3.11+
 - **License**: Apache 2.0 (Code) | CC BY 4.0 (Documentation)
 
 ---

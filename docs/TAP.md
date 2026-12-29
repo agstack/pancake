@@ -616,7 +616,7 @@ tap-cli uninstall terrapipe
 **Configure adapter credentials**:
 ```bash
 tap-cli config terrapipe \
-  --api-key "dkpnSTZVeWRhWG5NNmdpY2xPM2kzNnJ3cXJkbWpFaQ==" \
+  --api-key "$TERRAPIPE_SECRET" \
   --client "Dev"
 ```
 
@@ -720,7 +720,7 @@ tap-cli install terrapipe
 **Step 3**: Configure credentials
 ```bash
 tap-cli config terrapipe \
-  --api-key "dkpnSTZVeWRhWG5NNmdpY2xPM2kzNnJ3cXJkbWpFaQ==" \
+  --api-key "$TERRAPIPE_SECRET" \
   --client "Dev"
 ```
 
